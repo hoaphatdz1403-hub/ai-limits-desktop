@@ -9,19 +9,19 @@ var now = new DateTimeOffset(2026, 1, 31, 14, 30, 0, TimeSpan.Zero);
 var passed = 0;
 void Check(bool ok, string name)
 {
-    if (!ok) throw new Exception("FAILED: " + name);
+    if (!ok) throw new InvalidOperationException("FAILED: " + name);
     ++passed;
     Console.WriteLine("PASS " + name);
 }
 void Rejected(Action run, string name)
 {
-    try { run(); } catch (Problem) { Check(true, name); return; }
-    throw new Exception("Accepted invalid data: " + name);
+    try { run(); } catch (LimitsException) { Check(true, name); return; }
+    throw new InvalidOperationException("Accepted invalid data: " + name);
 }
-async Task Failure(Func<Task> run, string name, Func<Problem, bool>? verify = null)
+async Task Failure(Func<Task> run, string name, Func<LimitsException, bool>? verify = null)
 {
-    try { await run(); } catch (Problem e) { Check(verify?.Invoke(e) != false, name); return; }
-    throw new Exception("Expected error: " + name);
+    try { await run(); } catch (LimitsException e) { Check(verify?.Invoke(e) != false, name); return; }
+    throw new InvalidOperationException("Expected error: " + name);
 }
 static Account Link(string id, Method kind = Method.Api, string variant = "") =>
     new() { ServiceId = id, Kind = kind, Variant = variant, Key = kind == Method.Api ? "test" : null };
@@ -93,13 +93,13 @@ var paths = new List<string>();
 using var api = new ApiClient(new Fake(req =>
 {
     var url = req.RequestUri!;
-    if (url.Scheme != "https" || req.Method != HttpMethod.Get) throw new Exception("insecure request");
+    if (url.Scheme != "https" || req.Method != HttpMethod.Get) throw new InvalidOperationException("insecure request");
     var path = url.Host + url.AbsolutePath;
     paths.Add(path);
     var auth = req.Headers.Authorization?.Parameter;
     if (url.Host == "api.elevenlabs.io") Check(req.Headers.Contains("xi-api-key") && auth == null, "ElevenLabs header");
     else if (url.Host == "api.anthropic.com") Check(req.Headers.Contains("x-api-key") && auth == null, "Anthropic header");
-    else if (auth != "test") throw new Exception("unexpected authorization");
+    else if (auth != "test") throw new InvalidOperationException("unexpected authorization");
     return path switch
     {
         "api.deepseek.com/user/balance" => Reply("""{"balance_infos":[{"currency":"CNY","total_balance":"3"},{"currency":"USD","total_balance":"2"}]}"""),
@@ -125,7 +125,7 @@ using var api = new ApiClient(new Fake(req =>
         "api.openai.com/v1/organization/costs" when url.Query.Contains("start_time=1767225600") =>
             Reply("""{"data":[{"results":[{"amount":{"value":"1.2","currency":"USD"}}]}],"has_more":true,"next_page":"a&b"}"""),
         "api.anthropic.com/v1/organizations/analytics/cost" => Reply("""{"data":[{"cost":{"amount":"210","currency":"USD"}}]}"""),
-        _ => throw new Exception("unexpected mock request")
+        _ => throw new InvalidOperationException("unexpected mock request")
     };
 }));
 Task<Snapshot> Fetch(string id, string variant = "") => api.Fetch(Link(id, Method.Api, variant), now, default);

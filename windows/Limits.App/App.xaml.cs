@@ -3,7 +3,7 @@ using System.Windows.Threading;
 
 namespace Limits.App;
 
-public partial class LimitsApplication : Application
+public sealed partial class LimitsApplication : Application, IDisposable
 {
     private Mutex? instance;
     private EventWaitHandle? bringToFront;
@@ -89,6 +89,15 @@ public partial class LimitsApplication : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Dispose();
+        base.OnExit(e);
+    }
+
+    private bool disposed;
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
         if (dashboard != null) dashboard.Exiting = true;
         timer?.Stop();
         waiter?.Unregister(null);
@@ -96,6 +105,6 @@ public partial class LimitsApplication : Application
         instance?.Dispose();
         monitor?.Dispose();
         tray?.Dispose();
-        base.OnExit(e);
+        GC.SuppressFinalize(this);
     }
 }

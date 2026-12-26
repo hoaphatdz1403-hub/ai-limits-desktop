@@ -58,9 +58,9 @@ public static partial class Readings
         switch (data["status"].Text)
         {
             case "ok": break;
-            case "managedByTeam": throw new Problem("Лимитами управляет команда.");
-            case "apiKey" or "modelEndpoint" or "selfMetered": throw new Problem("У этого подключения нет лимита подписки.");
-            default: throw Problem.Invalid();
+            case "managedByTeam": throw new LimitsException("Лимитами управляет команда.");
+            case "apiKey" or "modelEndpoint" or "selfMetered": throw new LimitsException("У этого подключения нет лимита подписки.");
+            default: throw LimitsException.Invalid();
         }
         var s = new Snapshot { Plan = data["plan"].Plan };
         s.Add(data["period"].Text == "monthly" ? "Месяц" : "Неделя", data["usedPercent"].Required / 100, data["resetsAt"].Date);
@@ -87,7 +87,7 @@ public static partial class Readings
         }
         else
         {
-            if (json["reason"].Text == "not_logged_in") throw Problem.Login();
+            if (json["reason"].Text == "not_logged_in") throw LimitsException.Login();
             var allowance = json["allowance"];
             s.Plan = allowance["tier"].Label;
             s.Fetched = allowance["asOfMs"].Date ?? s.Fetched;
@@ -122,8 +122,8 @@ public static partial class Readings
     public static Snapshot Qwen(J data)
     {
         var plan = data["individual"];
-        if (plan["status"].Text == "not_subscribed") throw new Problem("На этом аккаунте нет Token Plan.");
-        if (plan["status"].Text != "active") throw Problem.Invalid();
+        if (plan["status"].Text == "not_subscribed") throw new LimitsException("На этом аккаунте нет Token Plan.");
+        if (plan["status"].Text != "active") throw LimitsException.Invalid();
         var s = new Snapshot { Plan = plan["specCode"].Plan };
         foreach (var (field, title) in new[] { ("weeklyCredits", "Неделя"), ("monthlyCredits", "Месяц") })
             if (plan[field]["usedPct"].Number is { } used) s.Add(title, used / 100, plan[field]["resetTime"].Date);
@@ -139,13 +139,13 @@ public static partial class Readings
             {
                 if (depth > 10 || --budget < 0) return default;
                 if (node.First("code","errorCode").Text is "ConsoleNeedLogin" or "BailianGateway.Login.NotLogined" or "NO_LOGIN")
-                    throw Problem.Login();
+                    throw LimitsException.Login();
                 if (coding ? node.First("per5HourTotalQuota","perWeekTotalQuota","perBillMonthTotalQuota").Exists
                     : node.First("per5HourPercentage","per1WeekPercentage","per1MonthPercentage").Exists) return node;
                 if (node.Text is { } text && (text.StartsWith('{') || text.StartsWith('[')))
                 {
                     J nested;
-                    try { nested = J.Parse(text); } catch (Problem) { return default; }
+                    try { nested = J.Parse(text); } catch (LimitsException) { return default; }
                     return Find(nested, depth + 1);
                 }
                 foreach (var part in node.Items.Concat(node.Fields.Select(f => f.Value)))
@@ -171,7 +171,7 @@ public static partial class Readings
         }
         else
         {
-            if (data["hasQuotaData"].Exists && !data["hasQuotaData"].True) throw new Problem("На этом аккаунте нет Token Plan.");
+            if (data["hasQuotaData"].Exists && !data["hasQuotaData"].True) throw new LimitsException("На этом аккаунте нет Token Plan.");
             foreach (var (key, label) in new[] { ("per5Hour","5 часов"), ("per1Week","Неделя"), ("per1Month","Месяц") })
                 if (data[key + "Percentage"].Number is { } used) s.Add(label, used, data[key + "ResetTime"].Date);
         }

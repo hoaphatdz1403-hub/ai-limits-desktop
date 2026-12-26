@@ -28,9 +28,9 @@ public sealed class ApiClient : IDisposable
         {
             Method.Hermes => (readHermes ?? (() => Hermes.Read(now)))(),
             Method.Api => account.Key?.Trim(),
-            _ => throw Problem.Invalid()
+            _ => throw LimitsException.Invalid()
         };
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 16384 || key.Any(ch => ch is < '!' or > '~')) throw Problem.Login();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 16384 || key.Any(ch => ch is < '!' or > '~')) throw LimitsException.Login();
         var china = account.Variant == "china";
         async Task<J> Get(string address, bool optional = false)
         {
@@ -54,22 +54,22 @@ public sealed class ApiClient : IDisposable
                     var body = await response.Content.ReadAsStringAsync(cancel).ConfigureAwait(false);
                     if (body.Contains("permission", StringComparison.OrdinalIgnoreCase) ||
                         body.Contains("user_read", StringComparison.OrdinalIgnoreCase))
-                        throw new Problem("Разрешите ключу ElevenLabs доступ User → Access.");
+                        throw new LimitsException("Разрешите ключу ElevenLabs доступ User → Access.");
                 }
                 if (response.StatusCode == HttpStatusCode.Forbidden)
-                    throw new Problem("Недостаточно прав. " + account.Service.Help);
-                throw Problem.Login();
+                    throw new LimitsException("Недостаточно прав. " + account.Service.Help);
+                throw LimitsException.Login();
             }
             if ((int)response.StatusCode == 429)
             {
                 var retry = response.Headers.RetryAfter;
                 var wait = retry?.Delta ?? (retry?.Date - now) ?? TimeSpan.FromMinutes(5);
-                throw new Problem("Слишком много запросов. Повторю позже.",
+                throw new LimitsException("Слишком много запросов. Повторю позже.",
                     TimeSpan.FromSeconds(Math.Clamp(wait.TotalSeconds, 30, 86400)));
             }
             if (response.StatusCode == HttpStatusCode.NotFound && id == "kimi")
-                throw new Problem("Проверьте регион и ключ Kimi Code.");
-            if (!response.IsSuccessStatusCode) throw new Problem($"Не удалось получить данные (HTTP {(int)response.StatusCode}).");
+                throw new LimitsException("Проверьте регион и ключ Kimi Code.");
+            if (!response.IsSuccessStatusCode) throw new LimitsException($"Не удалось получить данные (HTTP {(int)response.StatusCode}).");
             return J.Parse(await response.Content.ReadAsStringAsync(cancel).ConfigureAwait(false));
         }
 
@@ -91,21 +91,21 @@ public sealed class ApiClient : IDisposable
                     var about = await Get("https://management-api.x.ai/auth/management-keys/validation");
                     var team = about[about["scope"].Text == "SCOPE_TEAM" ? "scopeId" : "teamId"].Text;
                     if (team is not { Length: <= 128 } || !team.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
-                        throw new Problem("Нужен ключ управления отдельной командой xAI.");
+                        throw new LimitsException("Нужен ключ управления отдельной командой xAI.");
                     var billing = "https://management-api.x.ai/v1/billing/teams/" + team;
                     var balance = await Get(billing + "/prepaid/balance");
                     J preview = default;
                     try { preview = await Get(billing + "/postpaid/invoice/preview", true); }
-                    catch (Problem e) when (e.Retry == null) { }
+                    catch (LimitsException e) when (e.Retry == null) { }
                     catch (HttpRequestException) { }
                     return Readings.Xai(balance, preview);
                 case "openai-api":
                 case "claude-api": return await Costs(id == "openai-api", now, url => Get(url));
-                default: throw Problem.Invalid();
+                default: throw LimitsException.Invalid();
             }
         }
-        catch (OverflowException) { throw Problem.Invalid(); }
-        catch (HttpRequestException) { throw new Problem("Не удалось связаться с сервисом. Проверьте подключение к сети."); }
+        catch (OverflowException) { throw LimitsException.Invalid(); }
+        catch (HttpRequestException) { throw new LimitsException("Не удалось связаться с сервисом. Проверьте подключение к сети."); }
     }
 
     private static async Task<Snapshot> Costs(bool openAI, DateTimeOffset now, Func<string, Task<J>> get)
@@ -128,13 +128,13 @@ public sealed class ApiClient : IDisposable
             foreach (var item in values)
             {
                 var code = item["currency"].Currency();
-                if (currency != null && code != currency) throw Problem.Invalid();
+                if (currency != null && code != currency) throw LimitsException.Invalid();
                 currency = code;
                 total += item[openAI ? "value" : "amount"].Amount;
             }
             if (!json["has_more"].True) break;
             page = json["next_page"].Text;
-            if (page is not { Length: <= 2048 } || seen.Count >= 100 || !seen.Add(page)) throw Problem.Invalid();
+            if (page is not { Length: <= 2048 } || seen.Count >= 100 || !seen.Add(page)) throw LimitsException.Invalid();
         } while (true);
         var s = new Snapshot { Note = "Расход с начала месяца по UTC. Остаток баланса недоступен." };
         s.Amounts.Add(new("Потрачено за месяц", openAI ? total : total / 100, currency ?? "USD", false));
@@ -148,7 +148,7 @@ public static class Hermes
     {
         var home = Environment.GetEnvironmentVariable("HERMES_HOME");
         if (string.IsNullOrWhiteSpace(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".hermes");
-        if (!Path.IsPathFullyQualified(home) || home.StartsWith(@"\\", StringComparison.Ordinal)) throw Problem.Login();
+        if (!Path.IsPathFullyQualified(home) || home.StartsWith(@"\\", StringComparison.Ordinal)) throw LimitsException.Login();
         return FromDirectory(home, now);
     }
 
@@ -169,7 +169,7 @@ public static class Hermes
                 entries.AddRange(file["credential_pool"]["nous"].Items);
                 if (Path.GetFileName(path) == "nous_auth.json") entries.Add(file);
             }
-            catch (Exception e) when (e is UnauthorizedAccessException or IOException or Problem) { }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException or LimitsException) { }
         }
         return Choose(entries, now);
     }
@@ -187,6 +187,6 @@ public static class Hermes
             }
             return token;
         }
-        throw new Problem(expired ? "Вход устарел. Откройте Hermes для обновления." : "Войдите в Nous Portal через Hermes Agent.");
+        throw new LimitsException(expired ? "Вход устарел. Откройте Hermes для обновления." : "Войдите в Nous Portal через Hermes Agent.");
     }
 }

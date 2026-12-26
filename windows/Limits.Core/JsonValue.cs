@@ -9,9 +9,9 @@ public readonly struct J(JsonElement value)
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     public static J Parse(string data)
     {
-        if (data.Length > 4_194_304) throw Problem.Invalid();
+        if (data.Length > 4_194_304) throw LimitsException.Invalid();
         try { return new(JsonSerializer.Deserialize<JsonElement>(data)); }
-        catch (JsonException) { throw Problem.Invalid(); }
+        catch (JsonException) { throw LimitsException.Invalid(); }
     }
 
     public J this[string field] => IsObject && value.TryGetProperty(field, out var item) ? new(item) : default;
@@ -27,18 +27,18 @@ public readonly struct J(JsonElement value)
     public string? Text => value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } s ? s : null;
     public string? Label => Text is { Length: <= 100 } label && !label.Any(char.IsControl) ? label.Trim() : null;
     public string? Plan => Label is { Length: > 0 } plan
-        ? char.ToUpperInvariant(plan[0]) + (plan == plan.ToUpperInvariant() ? plan[1..].ToLowerInvariant() : plan[1..])
+        ? char.ToUpperInvariant(plan[0]) + (!plan.Any(char.IsLower) ? plan[1..].ToLowerInvariant() : plan[1..])
             .Replace('_', ' ').Replace('-', ' ') : null;
     private string? Numeric => value.ValueKind == JsonValueKind.Number ? value.GetRawText() : Text;
     public double? Number => double.TryParse(Numeric, NumberStyles.Float, Invariant, out var n) && double.IsFinite(n) ? n : null;
     public decimal? Money => decimal.TryParse(Numeric, NumberStyles.Float, Invariant, out var n) ? n : null;
-    public double Required => Number ?? throw Problem.Invalid();
-    public decimal Amount => Money ?? throw Problem.Invalid();
+    public double Required => Number ?? throw LimitsException.Invalid();
+    public decimal Amount => Money ?? throw LimitsException.Invalid();
     public string Currency(string fallback = "USD") => Text switch
     {
         null => fallback,
         { Length: 3 } code when code.All(char.IsAsciiLetter) => code.ToUpperInvariant(),
-        _ => throw Problem.Invalid()
+        _ => throw LimitsException.Invalid()
     };
     public DateTimeOffset? Date
     {
@@ -57,7 +57,7 @@ public readonly struct J(JsonElement value)
     public IEnumerable<J> Items => IsArray ? value.EnumerateArray().Select(e => new J(e)) : [];
     public IEnumerable<(string Name, J Value)> Fields => IsObject
         ? value.EnumerateObject().Select(p => (p.Name, new J(p.Value))) : [];
-    public IEnumerable<J> Rows => IsArray ? Items : throw Problem.Invalid();
+    public IEnumerable<J> Rows => IsArray ? Items : throw LimitsException.Invalid();
 }
 
 public static partial class Readings

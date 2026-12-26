@@ -41,12 +41,12 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
     {
         if (demo) return;
         var i = old == null ? Settings.Accounts.Count : Settings.Accounts.IndexOf(old);
-        if (i < 0) throw Problem.Invalid();
+        if (i < 0) throw LimitsException.Invalid();
         if (old == null) Settings.Accounts.Add(candidate); else Settings.Accounts[i] = candidate;
         if (!Save())
         {
             if (old == null) Settings.Accounts.Remove(candidate); else Settings.Accounts[i] = old;
-            throw new Problem(StorageError!);
+            throw new LimitsException(StorageError!);
         }
         Changed?.Invoke();
     }
@@ -63,7 +63,7 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
         {
             Settings.Pinned = pin;
             Settings.Accounts.Insert(i, account);
-            throw new Problem(StorageError!);
+            throw new LimitsException(StorageError!);
         }
         Changed?.Invoke();
         if (account.Kind == Method.Web) await CleanProfile(account);
@@ -73,12 +73,12 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
     public async Task CleanProfile(Account account)
     {
         if (!demo && account.Kind == Method.Web && !await store.RemoveProfile(account.ProfileId))
-            throw new Problem("Закройте приложение и удалите папку веб-профиля в %LOCALAPPDATA%\\AI Limits\\Web\\" + account.ProfileId.ToString("N"));
+            throw new LimitsException("Закройте приложение и удалите папку веб-профиля в %LOCALAPPDATA%\\AI Limits\\Web\\" + account.ProfileId.ToString("N"));
     }
 
     public async Task<Snapshot> Get(Account account, Window? owner = null, CancellationToken cancellation = default)
     {
-        if (demo) throw new Problem("Демонстрационный режим.");
+        if (demo) throw new LimitsException("Демонстрационный режим.");
         var now = DateTimeOffset.UtcNow;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
         limit.CancelAfter(owner != null && account.Kind == Method.Web ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(55));
@@ -88,7 +88,7 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
         {
             var snapshot = account.Connection.Kind switch
             {
-                Method.Manual => account.Entry?.Read(now) ?? throw Problem.Invalid(),
+                Method.Manual => account.Entry?.Read(now) ?? throw LimitsException.Invalid(),
                 Method.StatusLine => store.ReadStatus(),
                 Method.Web => await WebSession.Read(account, store.Profile(account.ProfileId), owner, token),
                 Method.Api or Method.Hermes => await Task.Run(() => client.Fetch(account, now, token), token),
@@ -102,7 +102,7 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
 
     public static string Error(Exception error) => error switch
     {
-        Problem e => e.Message,
+        LimitsException e => e.Message,
         OperationCanceledException => "Проверка отменена или истекло время ожидания.",
         HttpRequestException => "Не удалось получить ответ. Проверьте сеть.",
         _ => "Не удалось прочитать данные. Проверьте подключение и версию приложения."
@@ -152,7 +152,7 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
         {
             if (lifetime.IsCancellationRequested || editing.Contains(account.Id) || !Settings.Accounts.Contains(account)) return;
             account.Error = Error(error);
-            account.NextAttempt = error is Problem { Retry: { } delay } ? DateTimeOffset.UtcNow.Add(delay) : null;
+            account.NextAttempt = error is LimitsException { Retry: { } delay } ? DateTimeOffset.UtcNow.Add(delay) : null;
         }
         finally
         {

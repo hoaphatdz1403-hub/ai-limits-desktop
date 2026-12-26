@@ -15,7 +15,7 @@ public sealed record UsageCommand(string Tool, string[] Arguments, Version? Mini
         Method.Muse => new("muse", ["usage", "--json"]),
         Method.Qwen => new("qwencloud", ["subscription","tokenplan","status","--edition","individual","--format","json"]),
         Method.Bailian => new("bl", ["usage", a.ServiceId == "alibaba-coding-plan" ? "coding-plan" : "token-plan", "--output", "json"]),
-        _ => throw Problem.Invalid()
+        _ => throw LimitsException.Invalid()
     };
 
     public bool Supported(string output)
@@ -32,7 +32,7 @@ public static class CommandLine
     public static async Task<Snapshot> Fetch(Account a, CancellationToken cancel)
     {
         var cmd = UsageCommand.For(a);
-        var path = Locate(cmd.Tool) ?? throw new Problem($"Не найден {cmd.Tool}. Установите его и добавьте в PATH, затем перезапустите «Лимиты».");
+        var path = Locate(cmd.Tool) ?? throw new LimitsException($"Не найден {cmd.Tool}. Установите его и добавьте в PATH, затем перезапустите «Лимиты».");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
         try
@@ -40,27 +40,27 @@ public static class CommandLine
             if (cmd.Minimum != null || a.Kind == Method.Muse)
             {
                 var info = await Run(path, [a.Kind == Method.Muse ? "--help" : "--version"], a.Kind, false, timeout.Token);
-                if (!cmd.Supported(info)) throw new Problem($"Обновите {cmd.Tool}. " + a.Service.Help);
+                if (!cmd.Supported(info)) throw new LimitsException($"Обновите {cmd.Tool}. " + a.Service.Help);
             }
             var text = await Run(path, cmd.Arguments, a.Kind, a.Kind == Method.Codex, timeout.Token);
             return Parse(a, J.Parse(text), DateTimeOffset.UtcNow);
         }
         catch (Exception e) when (e is IOException or Win32Exception or UnauthorizedAccessException)
         {
-            throw new Problem($"Не удалось запустить {cmd.Tool}. Проверьте установку и вход в сервис.");
+            throw new LimitsException($"Не удалось запустить {cmd.Tool}. Проверьте установку и вход в сервис.");
         }
     }
 
     public static Snapshot Parse(Account a, J json, DateTimeOffset now) => a.Connection.Kind switch
     {
-        Method.Codex when json["id"].Number != 2 || json["error"].Exists => throw new Problem("Проверьте вход в Codex по подписке ChatGPT."),
+        Method.Codex when json["id"].Number != 2 || json["error"].Exists => throw new LimitsException("Проверьте вход в Codex по подписке ChatGPT."),
         Method.Codex => Readings.ChatGpt(json["result"], false, now),
         Method.Grok => Readings.Grok(json),
         Method.Antigravity => Readings.Antigravity(json),
         Method.Muse => Readings.Muse(json, false),
         Method.Qwen => Readings.Qwen(json),
         Method.Bailian => Readings.Alibaba(json, a.ServiceId == "alibaba-coding-plan", false),
-        _ => throw Problem.Invalid()
+        _ => throw LimitsException.Invalid()
     };
 
     // Never search the current working directory or open command files supplied by a service.
@@ -112,7 +112,7 @@ public static class CommandLine
             start.Environment["MUSE_LOGIN"] = "0";
         }
         token.ThrowIfCancellationRequested();
-        using var proc = Process.Start(start) ?? throw new Problem("Ошибка запуска программы.");
+        using var proc = Process.Start(start) ?? throw new LimitsException("Ошибка запуска программы.");
         using var closing = CancellationTokenSource.CreateLinkedTokenSource(token);
         var errors = proc.StandardError.BaseStream.CopyToAsync(Stream.Null, closing.Token);
         try
@@ -128,7 +128,7 @@ public static class CommandLine
             proc.StandardInput.Close();
             var text = await ReadBounded(proc.StandardOutput, token);
             await proc.WaitForExitAsync(token);
-            if (proc.ExitCode != 0) throw new Problem("Программа не вернула данные. Проверьте вход и версию CLI.");
+            if (proc.ExitCode != 0) throw new LimitsException("Программа не вернула данные. Проверьте вход и версию CLI.");
             return text;
         }
         finally
@@ -136,7 +136,7 @@ public static class CommandLine
             closing.Cancel();
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); }
             catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
-            try { await errors.WaitAsync(TimeSpan.FromSeconds(2)); }
+            try { await errors.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None); }
             catch (Exception e) when (e is OperationCanceledException or IOException or TimeoutException) { }
         }
     }
@@ -149,7 +149,7 @@ public static class CommandLine
         {
             var count = await reader.ReadAsync(buffer.AsMemory(), token);
             if (count == 0) return text.ToString().TrimStart('\uFEFF');
-            if (text.Length + count > 4_194_304) throw Problem.Invalid();
+            if (text.Length + count > 4_194_304) throw LimitsException.Invalid();
             text.Append(buffer, 0, count);
         }
     }
@@ -161,9 +161,9 @@ public static class CommandLine
             var line = await reader.ReadLineAsync(token);
             if (line == null || line.Length > 4_194_304) break;
             J message;
-            try { message = J.Parse(line); } catch (Problem) { continue; }
+            try { message = J.Parse(line); } catch (LimitsException) { continue; }
             if (message["id"].Number == expected && (message["result"].Exists || message["error"].Exists)) return line;
         }
-        throw new Problem("Codex не ответил. Проверьте вход и обновите Codex CLI.");
+        throw new LimitsException("Codex не ответил. Проверьте вход и обновите Codex CLI.");
     }
 }

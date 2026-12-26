@@ -64,7 +64,7 @@ internal sealed class ConnectDialog : Window
             remaining.Text = entry.Remaining.ToString("G", CultureInfo.CurrentCulture);
             total.Text = entry.Total.ToString("G", CultureInfo.CurrentCulture);
             date.SelectedDate = existing.Last?.Limits.FirstOrDefault()?.Reset?.LocalDateTime.Date ?? entry.Reset.Date;
-            clock.Text = entry.Reset.ToString("HH:mm");
+            clock.Text = entry.Reset.ToString("HH:mm", CultureInfo.InvariantCulture);
             cycle.SelectedIndex = entry.Monthly ? 1 : 0;
         }
         ways.SelectionChanged += (_, _) => ShowOptions();
@@ -130,11 +130,11 @@ internal sealed class ConnectDialog : Window
     private ManualEntry Entry()
     {
         static double Amount(string input) => double.TryParse(input.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : throw new Problem("Укажите числа в полях остатка и лимита.");
+            CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : throw new LimitsException("Укажите числа в полях остатка и лимита.");
         if (!TimeOnly.TryParseExact(clock.Text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
-            || date.SelectedDate == null) throw new Problem("Проверьте дату и время сброса.");
+            || date.SelectedDate == null) throw new LimitsException("Проверьте дату и время сброса.");
         var reset = date.SelectedDate.Value.Date + time.ToTimeSpan();
-        if (reset <= DateTime.Now || TimeZoneInfo.Local.IsInvalidTime(reset)) throw new Problem("Выберите будущее время сброса.");
+        if (reset <= DateTime.Now || TimeZoneInfo.Local.IsInvalidTime(reset)) throw new LimitsException("Выберите будущее время сброса.");
         return new ManualEntry(Amount(remaining.Text), Amount(total.Text), reset, cycle.SelectedIndex == 1, DateTimeOffset.Now);
     }
 
@@ -165,15 +165,15 @@ internal sealed class ConnectDialog : Window
             {
                 account.Key = secret.Password.Trim();
                 if (account.Key.Length == 0 && same) account.Key = existing?.Key;
-                if (string.IsNullOrWhiteSpace(account.Key)) throw new Problem("Введите ключ.");
+                if (string.IsNullOrWhiteSpace(account.Key)) throw new LimitsException("Введите ключ.");
             }
             try { account.Last = await monitor.Get(account, this, request.Token); }
-            catch (Problem e) when (way.Kind == Method.StatusLine) { account.Error = e.Message; }
+            catch (LimitsException e) when (way.Kind == Method.StatusLine) { account.Error = e.Message; }
             request.Token.ThrowIfCancellationRequested();
             monitor.Update(account, existing);
             committed = true;
             if (existing?.Kind == Method.Web)
-                try { await monitor.CleanProfile(existing); } catch (Problem e) { Notice(this, e.Message); }
+                try { await monitor.CleanProfile(existing); } catch (LimitsException e) { Notice(this, e.Message); }
         }
         catch (Exception e)
         {
@@ -181,7 +181,7 @@ internal sealed class ConnectDialog : Window
             if (account.Kind == Method.Web)
             {
                 try { await monitor.CleanProfile(account); }
-                catch (Problem cleanup) { error.Text += " " + cleanup.Message; }
+                catch (LimitsException cleanup) { error.Text += " " + cleanup.Message; }
             }
         }
         finally

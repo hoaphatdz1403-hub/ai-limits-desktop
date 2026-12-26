@@ -7,7 +7,7 @@ public static partial class Readings
         var s = new Snapshot();
         foreach (var row in data["balance_infos"].Rows)
         {
-            var code = row["currency"].Exists ? row["currency"].Currency() : throw Problem.Invalid();
+            var code = row["currency"].Exists ? row["currency"].Currency() : throw LimitsException.Invalid();
             s.Amounts.Add(new("Баланс " + code, row["total_balance"].Amount, code));
         }
         if (s.Amounts.Count == 0) s.Amounts.Add(new("Баланс", 0, "USD"));
@@ -17,7 +17,7 @@ public static partial class Readings
 
     public static Snapshot OpenRouter(J key, J credits, DateTimeOffset now)
     {
-        if (!key.IsObject) throw Problem.Invalid();
+        if (!key.IsObject) throw LimitsException.Invalid();
         var s = new Snapshot();
         if (key["limit"].Number is > 0 && key["limit_remaining"].Number is { } left)
         {
@@ -45,7 +45,7 @@ public static partial class Readings
     {
         var used = data["character_count"].Required;
         var total = data["character_limit"].Required;
-        if (total < 0 || used < 0) throw Problem.Invalid();
+        if (total < 0 || used < 0) throw LimitsException.Invalid();
         var period = data["character_refresh_period"].Text ?? "monthly";
         var s = new Snapshot { Plan = data["tier"].Plan };
         s.Add(period.StartsWith("monthly", StringComparison.Ordinal) ? "Месяц" : "Период",
@@ -128,7 +128,7 @@ public static partial class Readings
 
     public static Snapshot Nous(J data)
     {
-        if (data["error"].Exists) throw Problem.Invalid();
+        if (data["error"].Exists) throw LimitsException.Invalid();
         var plan = data["subscription"];
         var s = new Snapshot { Plan = plan["plan"].Plan };
         var ids = new HashSet<string>();

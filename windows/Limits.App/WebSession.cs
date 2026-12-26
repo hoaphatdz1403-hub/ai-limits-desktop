@@ -10,7 +10,7 @@ internal static class WebSession
     private static string ReadScript()
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ReadUsage.js")
-            ?? throw Problem.Invalid();
+            ?? throw LimitsException.Invalid();
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
@@ -52,7 +52,7 @@ internal static class WebSession
 
     internal static async Task<Snapshot> Read(Account account, string folder, Window? owner, CancellationToken cancel)
     {
-        var target = new Uri(account.Connection.Url ?? throw Problem.Invalid());
+        var target = new Uri(account.Connection.Url ?? throw LimitsException.Invalid());
         var origin = target.GetLeftPart(UriPartial.Authority);
         bool interactive = owner != null;
         var completed = new TaskCompletionSource<Snapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -110,7 +110,7 @@ internal static class WebSession
                 e.Handled = true;
                 if (interactive && e.IsUserInitiated && Https(e.Uri)) page.Navigate(e.Uri);
             };
-            page.ProcessFailed += (_, _) => completed.TrySetException(new Problem("Закрылся веб-процесс. Повторите вход."));
+            page.ProcessFailed += (_, _) => completed.TrySetException(new LimitsException("Закрылся веб-процесс. Повторите вход."));
             bool busy = false;
             async Task Fetch()
             {
@@ -119,14 +119,14 @@ internal static class WebSession
                 check.IsEnabled = false;
                 try
                 {
-                    if (!SameSite(page.Source, origin)) throw Problem.Login();
+                    if (!SameSite(page.Source, origin)) throw LimitsException.Login();
                     var result = await ReadPage(page, origin, account, token);
-                    if (!SameSite(page.Source, origin)) throw Problem.Login();
+                    if (!SameSite(page.Source, origin)) throw LimitsException.Login();
                     completed.TrySetResult(result);
                 }
                 catch (Exception e)
                 {
-                    if (!interactive || token.IsCancellationRequested || e is Problem { Retry: not null })
+                    if (!interactive || token.IsCancellationRequested || e is LimitsException { Retry: not null })
                         completed.TrySetException(e);
                     else
                     {
@@ -143,7 +143,7 @@ internal static class WebSession
                 if (!Https(e.Uri) || (!interactive && !SameSite(e.Uri, origin)))
                 {
                     e.Cancel = true;
-                    if (!interactive) completed.TrySetException(Problem.Login());
+                    if (!interactive) completed.TrySetException(LimitsException.Login());
                     return;
                 }
                 address.Text = new Uri(e.Uri).GetLeftPart(UriPartial.Authority);
@@ -154,12 +154,12 @@ internal static class WebSession
                 var ok = e.IsSuccess && SameSite(page.Source, origin);
                 if (interactive) check.IsEnabled = ok && !busy;
                 else if (ok) await Fetch();
-                else completed.TrySetException(Problem.Login());
+                else completed.TrySetException(LimitsException.Login());
             };
             page.Navigate(!interactive && account.ServiceId == "chatgpt" ? origin + "/" : target.AbsoluteUri);
             return await completed.Task.WaitAsync(token);
         }
-        catch (WebView2RuntimeNotFoundException) { throw new Problem("Для входа с сайта установите Microsoft Edge WebView2 Runtime."); }
+        catch (WebView2RuntimeNotFoundException) { throw new LimitsException("Для входа с сайта установите Microsoft Edge WebView2 Runtime."); }
         finally { if (popup.IsVisible) popup.Close(); }
     }
 
@@ -168,9 +168,9 @@ internal static class WebSession
         // Runtime.evaluate awaits asynchronous fetches without exposing host objects or a page-to-host message channel.
         var expression = "(" + Script.Value + ")(" + JsonSerializer.Serialize(account.ServiceId) + "," + JsonSerializer.Serialize(origin) + ")";
         var value = await Evaluate(page, expression, token);
-        if (value["failure"].Text == "login") throw Problem.Login();
-        if (value["failure"].Text == "rate") throw new Problem("Сайт просит подождать.", TimeSpan.FromMinutes(5));
-        if (!value["usage"].IsObject) throw new Problem("Сайт не показал лимиты. Завершите вход или подключитесь через CLI.");
+        if (value["failure"].Text == "login") throw LimitsException.Login();
+        if (value["failure"].Text == "rate") throw new LimitsException("Сайт просит подождать.", TimeSpan.FromMinutes(5));
+        if (!value["usage"].IsObject) throw new LimitsException("Сайт не показал лимиты. Завершите вход или подключитесь через CLI.");
         var data = value["usage"];
         return account.ServiceId switch
         {
@@ -178,7 +178,7 @@ internal static class WebSession
             "muse" => Readings.Muse(data, true),
             "qwen-token-plan" or "alibaba-token-plan" => Readings.Alibaba(data, false, true),
             "alibaba-coding-plan" => Readings.Alibaba(data, true, true),
-            _ => throw Problem.Invalid()
+            _ => throw LimitsException.Invalid()
         };
     }
 

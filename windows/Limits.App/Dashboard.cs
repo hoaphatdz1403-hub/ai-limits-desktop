@@ -160,7 +160,7 @@ internal sealed class Dashboard : Window
         }
     }
 
-    private UIElement AccountCard(Account account)
+    private Border AccountCard(Account account)
     {
         var panel = new StackPanel();
         var data = account.Last;

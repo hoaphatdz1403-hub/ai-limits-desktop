@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Globalization;
 using System.Windows.Automation;
 
 namespace Limits.App;
@@ -104,7 +105,7 @@ internal static class Ui
     }
 
     internal static string Stamp(DateTimeOffset time) => time.LocalDateTime.Date == DateTime.Today
-        ? time.ToLocalTime().ToString("HH:mm") : time.ToLocalTime().ToString("dd.MM HH:mm");
+        ? time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : time.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
 
     internal static void Notice(Window owner, string message) =>
         MessageBox.Show(owner, message, "Лимиты", MessageBoxButton.OK, MessageBoxImage.Information);

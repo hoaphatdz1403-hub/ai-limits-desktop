@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 SAFE_PATH = re.compile(
-    r"^(?:\.github/workflows/build\.yml|\.gitignore|README\.md|global\.json|Package\.swift|"
+    r"^(?:\.github/workflows/build\.yml|\.gitignore|README\.md|docs/windows\.png|global\.json|Package\.swift|"
     r"(?:Sources|Tests)/[\w/-]+\.swift|scripts/[\w.-]+\.(?:swift|py|sh|ps1)|"
     r"windows/Directory\.Build\.props|windows/Limits\.(?:App|Tests|Core)/"
     r"(?:[\w.-]+\.(?:cs|csproj|js|mjs|xaml)|app\.manifest|Limits\.ico|packages\.lock\.json))$"
@@ -37,7 +37,11 @@ def check_source():
         require(mode in [b"100644", b"100755"] and stage == b"0" and SAFE_PATH.fullmatch(path), "unexpected path " + path)
         data = subprocess.check_output(["git", "cat-file", "blob", oid.decode()])
         require(len(data) < 500000, "large file " + path)
-        if path.endswith(".ico"):
+        if path == "docs/windows.png":
+            # Only the reviewed rendering from the offline Windows smoke test may ship.
+            require(hashlib.sha256(data).hexdigest() == "6d6ec0e98a539c5a80c135b492d2d0d127cdf713a1afcc653c3bd3c7bba7b8e7",
+                    "unreviewed screenshot")
+        elif path.endswith(".ico"):
             require(data.startswith(b"\x00\x00\x01\x00"), "invalid icon")
         else:
             data.decode("utf8")

@@ -17,14 +17,14 @@ internal sealed class SecureStore(string root)
             a.Label.Length > 80 || a.Connection.Kind != a.Kind || (a.Last != null && (a.Last.Limits == null || a.Last.Amounts == null))) ||
             settings.Accounts.DistinctBy(a => a.Id).Count() != settings.Accounts.Count ||
             settings.Accounts.Where(a => a.Kind == Method.Web).GroupBy(a => a.ProfileId)
-                .Any(g => g.Key == Guid.Empty || g.Count() > 1)) throw Problem.Invalid();
+                .Any(g => g.Key == Guid.Empty || g.Count() > 1)) throw LimitsException.Invalid();
         if (settings.Interval is not (2 or 5 or 15 or 30 or 60)) settings.Interval = 5;
         if (settings.Pinned != null && !settings.Accounts.Any(a => a.Id == settings.Pinned)) settings.Pinned = null;
         return settings;
     }
     internal void Save(Preferences settings) => Write("accounts", settings);
     internal Snapshot ReadStatus() => Read<Snapshot>("status")?.Checked() ??
-        throw new Problem("Жду передачи лимитов через строку состояния Claude Code.");
+        throw new LimitsException("Жду передачи лимитов через строку состояния Claude Code.");
     internal void WriteStatus(Snapshot snapshot) => Write("status", snapshot);
     internal void RemoveStatus() => File.Delete(FileName("status"));
     internal async Task<bool> RemoveProfile(Guid id)
@@ -47,12 +47,12 @@ internal sealed class SecureStore(string root)
         byte[] data;
         try
         {
-            if (new FileInfo(path).Length > 16_777_216) throw Problem.Invalid();
+            if (new FileInfo(path).Length > 16_777_216) throw LimitsException.Invalid();
             data = File.ReadAllBytes(path);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
         var plain = ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-        try { return JsonSerializer.Deserialize<T>(plain) ?? throw Problem.Invalid(); }
+        try { return JsonSerializer.Deserialize<T>(plain) ?? throw LimitsException.Invalid(); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
     private void Write<T>(string key, T value)
@@ -64,7 +64,7 @@ internal sealed class SecureStore(string root)
         try
         {
             var protectedData = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
-            if (protectedData.Length > 16_777_216) throw Problem.Invalid();
+            if (protectedData.Length > 16_777_216) throw LimitsException.Invalid();
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 stream.Write(protectedData);
@@ -84,7 +84,7 @@ internal static class LoginItem
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "AI Limits";
-    private static string Command => "\"" + (Environment.ProcessPath ?? throw Problem.Invalid()) + "\" --background";
+    private static string Command => "\"" + (Environment.ProcessPath ?? throw LimitsException.Invalid()) + "\" --background";
     internal static bool Enabled
     {
         get
@@ -97,7 +97,7 @@ internal static class LoginItem
             using var key = Registry.CurrentUser.CreateSubKey(Run, true);
             if (value) key.SetValue(Name, Command, RegistryValueKind.String);
             else key.DeleteValue(Name, false);
-            if (Enabled != value) throw new Problem("Проверьте доступ к автозагрузке Windows.");
+            if (Enabled != value) throw new LimitsException("Проверьте доступ к автозагрузке Windows.");
         }
     }
 }

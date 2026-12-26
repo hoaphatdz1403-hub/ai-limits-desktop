@@ -8,7 +8,7 @@ public sealed record Connection(Method Kind, string Title, string Variant = "", 
 public sealed record Service(string Id, string Name, string Icon, string Color, string Help, Connection[] Ways)
 {
     public override string ToString() => Name;
-    public bool IsApi => Id.EndsWith("-api") || Id is "deepseek" or "openrouter";
+    public bool IsApi => Id.EndsWith("-api", StringComparison.Ordinal) || Id is "deepseek" or "openrouter";
 }
 
 public static class Catalog
@@ -57,14 +57,14 @@ public static class Catalog
     ];
 
     public static Service Get(string id) => All.FirstOrDefault(s => s.Id == id)
-        ?? throw new Problem("Неизвестный сервис. Обновите приложение.");
+        ?? throw new LimitsException("Неизвестный сервис. Обновите приложение.");
 }
 
-public sealed class Problem(string message, TimeSpan? retry = null) : Exception(message)
+public sealed class LimitsException(string message, TimeSpan? retry = null) : Exception(message)
 {
     public TimeSpan? Retry { get; } = retry;
-    public static Problem Invalid() => new("Сервис вернул неожиданные данные. Проверьте подписку или обновите приложение.");
-    public static Problem Login() => new("Проверьте вход в сервис или срок действия ключа.");
+    public static LimitsException Invalid() => new("Сервис вернул неожиданные данные. Проверьте подписку или обновите приложение.");
+    public static LimitsException Login() => new("Проверьте вход в сервис или срок действия ключа.");
 }
 
 public sealed record Meter(string Name, double Left, DateTimeOffset? Reset = null, bool Extra = false, string? Detail = null)
@@ -91,12 +91,12 @@ public sealed class Snapshot
         .OrderBy(x => x.Extra).ThenBy(x => x.Left).FirstOrDefault();
     public void Add(string name, double used, DateTimeOffset? reset = null, bool extra = false, string? detail = null)
     {
-        if (!double.IsFinite(used)) throw Problem.Invalid();
+        if (!double.IsFinite(used)) throw LimitsException.Invalid();
         Limits.Add(new(name, Math.Clamp(1 - used, 0, 1), reset, extra, detail));
     }
     public Snapshot Checked()
     {
-        if (Limits.Count == 0 && Amounts.Count == 0) throw new Problem("Нет доступных данных о лимитах.");
+        if (Limits.Count == 0 && Amounts.Count == 0) throw new LimitsException("Нет доступных данных о лимитах.");
         return this;
     }
 }
@@ -117,7 +117,7 @@ public sealed class Account
     [JsonIgnore] public string? Error { get; set; }
     [JsonIgnore] public Service Service => Catalog.Get(ServiceId);
     [JsonIgnore] public Connection Connection => Service.Ways.FirstOrDefault(c => c.Kind == Kind && c.Variant == Variant)
-        ?? throw new Problem("Способ подключения не поддерживается.");
+        ?? throw new LimitsException("Способ подключения не поддерживается.");
     [JsonIgnore] public string Name => Service.Name + (Label.Length == 0 ? "" : " · " + Label);
     public override string ToString() => Name;
 }
@@ -127,7 +127,7 @@ public sealed record ManualEntry(double Remaining, double Total, DateTime Reset,
     public Snapshot Read(DateTimeOffset now)
     {
         if (!double.IsFinite(Total) || !double.IsFinite(Remaining) || Total <= 0 || Remaining < 0 || Remaining > Total ||
-            Reset.Year < 1900 || Reset.Year > 9900) throw new Problem("Проверьте остаток, общий лимит и дату сброса.");
+            Reset.Year < 1900 || Reset.Year > 9900) throw new LimitsException("Проверьте остаток, общий лимит и дату сброса.");
         var next = Reset;
         var renewed = false;
         for (int i = 1; next <= now.LocalDateTime; ++i)
