@@ -15,7 +15,9 @@ internal sealed class SecureStore(string root)
         var settings = Read<Preferences>("accounts") ?? new Preferences();
         if (settings.Accounts == null || settings.Accounts.Any(a => a == null || a.Id == Guid.Empty || a.Label == null ||
             a.Label.Length > 80 || a.Connection.Kind != a.Kind || (a.Last != null && (a.Last.Limits == null || a.Last.Amounts == null))) ||
-            settings.Accounts.DistinctBy(a => a.Id).Count() != settings.Accounts.Count) throw Problem.Invalid();
+            settings.Accounts.DistinctBy(a => a.Id).Count() != settings.Accounts.Count ||
+            settings.Accounts.Where(a => a.Kind == Method.Web).GroupBy(a => a.ProfileId)
+                .Any(g => g.Key == Guid.Empty || g.Count() > 1)) throw Problem.Invalid();
         if (settings.Interval is not (2 or 5 or 15 or 30 or 60)) settings.Interval = 5;
         if (settings.Pinned != null && !settings.Accounts.Any(a => a.Id == settings.Pinned)) settings.Pinned = null;
         return settings;

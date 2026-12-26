@@ -67,9 +67,13 @@ internal static class Preview
         if (ring.Width < 16 || digits.Width < 16) throw new InvalidOperationException("icon");
 
         var temp = Directory.CreateTempSubdirectory("limits-test-").FullName;
+        string webResult;
         try
         {
             var store = new SecureStore(temp);
+            var id = Guid.NewGuid();
+            try { webResult = await WebSession.CheckRuntime(window, store.Profile(id)); }
+            finally { await store.RemoveProfile(id); }
             if (store.Load().Accounts.Count != 0) throw new InvalidOperationException("new profile");
             var sample = Sample();
             const string marker = "offline-only-marker";
@@ -99,7 +103,7 @@ internal static class Preview
             if (store.Load().Accounts.Count != 0) throw new InvalidOperationException("delete");
         }
         finally { Directory.Delete(temp, true); }
-        if (capture) File.WriteAllText(Path.Combine("preview", "result.txt"), "UI, tray, dialogs, DPAPI, refresh and deletion passed.");
+        if (capture) File.WriteAllText(Path.Combine("preview", "result.txt"), "UI, tray, dialogs, DPAPI, refresh and deletion passed. " + webResult);
     }
 
     internal static void Failed(Exception error)

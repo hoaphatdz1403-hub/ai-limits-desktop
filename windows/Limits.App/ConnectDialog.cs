@@ -24,6 +24,7 @@ internal sealed class ConnectDialog : Window
     private readonly Button save;
     private readonly Button cancel;
     private bool busy;
+    private CancellationTokenSource? inProgress;
 
     public ConnectDialog(Window owner, MonitorService monitor, Service service, Account? existing = null)
     {
@@ -44,7 +45,7 @@ internal sealed class ConnectDialog : Window
         var layout = new DockPanel { Margin = new Thickness(22) };
         save = Button("Подключить", async () => await Save(), true);
         save.IsDefault = true;
-        cancel = Button("Отмена", Close);
+        cancel = Button("Отмена", () => { if (busy) inProgress?.Cancel(); else Close(); });
         cancel.IsCancel = true;
         var actions = Split(cancel, save);
         DockPanel.SetDock(actions, Dock.Bottom);
@@ -141,7 +142,11 @@ internal sealed class ConnectDialog : Window
     {
         if (busy || ways.SelectedItem is not Connection way || monitor.Demo) return;
         busy = true;
-        form.IsEnabled = cancel.IsEnabled = save.IsEnabled = false;
+        using var request = new CancellationTokenSource();
+        inProgress = request;
+        form.IsEnabled = save.IsEnabled = false;
+        cancel.IsCancel = false;
+        cancel.Content = "Прервать";
         error.Text = "";
         var title = save.Content;
         save.Content = "Проверяю…";
@@ -149,6 +154,7 @@ internal sealed class ConnectDialog : Window
         var account = new Account
         {
             Id = existing?.Id ?? Guid.NewGuid(), ServiceId = service.Id, Kind = way.Kind,
+            WebProfile = way.Kind == Method.Web ? Guid.NewGuid() : null,
             Variant = way.Variant, Label = label.Text.Trim()
         };
         bool committed = false;
@@ -161,17 +167,18 @@ internal sealed class ConnectDialog : Window
                 if (account.Key.Length == 0 && same) account.Key = existing?.Key;
                 if (string.IsNullOrWhiteSpace(account.Key)) throw new Problem("Введите ключ.");
             }
-            try { account.Last = await monitor.Get(account, this); }
+            try { account.Last = await monitor.Get(account, this, request.Token); }
             catch (Problem e) when (way.Kind == Method.StatusLine) { account.Error = e.Message; }
+            request.Token.ThrowIfCancellationRequested();
             monitor.Update(account, existing);
             committed = true;
-            if (existing?.Kind == Method.Web && way.Kind != Method.Web)
+            if (existing?.Kind == Method.Web)
                 try { await monitor.CleanProfile(existing); } catch (Problem e) { Notice(this, e.Message); }
         }
         catch (Exception e)
         {
             error.Text = MonitorService.Error(e);
-            if (account.Kind == Method.Web && existing?.Kind != Method.Web)
+            if (account.Kind == Method.Web)
             {
                 try { await monitor.CleanProfile(account); }
                 catch (Problem cleanup) { error.Text += " " + cleanup.Message; }
@@ -180,6 +187,9 @@ internal sealed class ConnectDialog : Window
         finally
         {
             busy = false;
+            inProgress = null;
+            cancel.Content = "Отмена";
+            cancel.IsCancel = true;
             form.IsEnabled = cancel.IsEnabled = save.IsEnabled = true;
             save.Content = title;
         }
@@ -188,7 +198,7 @@ internal sealed class ConnectDialog : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (busy) e.Cancel = true;
+        if (busy) { inProgress?.Cancel(); e.Cancel = true; }
         else secret.Clear();
         base.OnClosing(e);
     }

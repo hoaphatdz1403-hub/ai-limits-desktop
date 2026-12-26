@@ -72,15 +72,15 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
 
     public async Task CleanProfile(Account account)
     {
-        if (!demo && account.Kind == Method.Web && !await store.RemoveProfile(account.Id))
-            throw new Problem("Закройте приложение и удалите папку веб-профиля в %LOCALAPPDATA%\\AI Limits\\Web\\" + account.Id.ToString("N"));
+        if (!demo && account.Kind == Method.Web && !await store.RemoveProfile(account.ProfileId))
+            throw new Problem("Закройте приложение и удалите папку веб-профиля в %LOCALAPPDATA%\\AI Limits\\Web\\" + account.ProfileId.ToString("N"));
     }
 
-    public async Task<Snapshot> Get(Account account, Window? owner = null)
+    public async Task<Snapshot> Get(Account account, Window? owner = null, CancellationToken cancellation = default)
     {
         if (demo) throw new Problem("Демонстрационный режим.");
         var now = DateTimeOffset.UtcNow;
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
         limit.CancelAfter(owner != null && account.Kind == Method.Web ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(55));
         var token = limit.Token;
         running[account.Id] = limit;
@@ -90,7 +90,7 @@ internal sealed class MonitorService(SecureStore store, Preferences settings, bo
             {
                 Method.Manual => account.Entry?.Read(now) ?? throw Problem.Invalid(),
                 Method.StatusLine => store.ReadStatus(),
-                Method.Web => await WebSession.Read(account, store.Profile(account.Id), owner, token),
+                Method.Web => await WebSession.Read(account, store.Profile(account.ProfileId), owner, token),
                 Method.Api or Method.Hermes => await Task.Run(() => client.Fetch(account, now, token), token),
                 _ => await Task.Run(() => CommandLine.Fetch(account, token), token)
             };

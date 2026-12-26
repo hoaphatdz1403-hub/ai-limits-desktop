@@ -108,6 +108,8 @@ public sealed class Account
     public string Label { get; set; } = "";
     public Method Kind { get; init; }
     public string Variant { get; init; } = "";
+    public Guid? WebProfile { get; init; }
+    [JsonIgnore] public Guid ProfileId => WebProfile ?? Id;
     public string? Key { get; set; }
     public ManualEntry? Entry { get; set; }
     public Snapshot? Last { get; set; }

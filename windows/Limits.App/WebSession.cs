@@ -21,6 +21,35 @@ internal static class WebSession
     private static bool SameSite(string address, string origin) =>
         Https(address) && new Uri(address).GetLeftPart(UriPartial.Authority) == origin;
 
+    internal static async Task<string> CheckRuntime(Window owner, string folder)
+    {
+        if (Script.Value.Length == 0) throw new InvalidOperationException();
+        string version;
+        try { version = CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { return "WebView2 Runtime unavailable on this machine"; }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var view = new WebView2 { CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = folder } };
+        var test = new Window { Owner = owner, Content = view, Width = 460, Height = 320, ShowInTaskbar = false, ShowActivated = false };
+        try
+        {
+            test.Show();
+            await view.EnsureCoreWebView2Async().WaitAsync(timeout.Token);
+            var page = view.CoreWebView2;
+            page.Settings.AreDevToolsEnabled = false;
+            page.Settings.IsWebMessageEnabled = false;
+            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.NavigationCompleted += (_, e) => ready.TrySetResult(e.IsSuccess);
+            page.NavigateToString("<!doctype html><title>Offline preview</title>");
+            if (!await ready.Task.WaitAsync(timeout.Token)) throw new InvalidOperationException();
+            // Calling the same embedded script from a blank document must stop before network access.
+            var script = "(" + Script.Value + ")(\"chatgpt\",\"https://chatgpt.com\")";
+            var response = await Evaluate(page, script, timeout.Token);
+            if (response["failure"].Text != "login") throw new InvalidOperationException();
+            return "WebView2 " + version + " passed the offline origin check";
+        }
+        finally { test.Close(); }
+    }
+
     internal static async Task<Snapshot> Read(Account account, string folder, Window? owner, CancellationToken cancel)
     {
         var target = new Uri(account.Connection.Url ?? throw Problem.Invalid());
@@ -138,9 +167,7 @@ internal static class WebSession
     {
         // Runtime.evaluate awaits asynchronous fetches without exposing host objects or a page-to-host message channel.
         var expression = "(" + Script.Value + ")(" + JsonSerializer.Serialize(account.ServiceId) + "," + JsonSerializer.Serialize(origin) + ")";
-        var args = JsonSerializer.Serialize(new { expression, awaitPromise = true, returnByValue = true });
-        var response = await page.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args).WaitAsync(token);
-        var value = J.Parse(response)["result"]["value"];
+        var value = await Evaluate(page, expression, token);
         if (value["failure"].Text == "login") throw Problem.Login();
         if (value["failure"].Text == "rate") throw new Problem("Сайт просит подождать.", TimeSpan.FromMinutes(5));
         if (!value["usage"].IsObject) throw new Problem("Сайт не показал лимиты. Завершите вход или подключитесь через CLI.");
@@ -153,5 +180,12 @@ internal static class WebSession
             "alibaba-coding-plan" => Readings.Alibaba(data, true, true),
             _ => throw Problem.Invalid()
         };
+    }
+
+    private static async Task<J> Evaluate(CoreWebView2 page, string expression, CancellationToken token)
+    {
+        var args = JsonSerializer.Serialize(new { expression, awaitPromise = true, returnByValue = true });
+        var response = await page.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args).WaitAsync(token);
+        return J.Parse(response)["result"]["value"];
     }
 }

@@ -53,7 +53,7 @@ internal sealed class Dashboard : Window
         head.Children.Add(nav);
         DockPanel.SetDock(head, Dock.Top);
         layout.Children.Add(head);
-        var footer = Split(Text("Закрытие окна оставляет значок в трее", 12, Muted),
+        var footer = Split(Text("Лимиты 1.1.0   ·   При закрытии — в трей", 12, Muted),
             Button("Выйти", () => Application.Current.Shutdown(), hint: "Закрыть приложение"));
         footer.Margin = new Thickness(20,10,20,12);
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -62,6 +62,7 @@ internal sealed class Dashboard : Window
         scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly };
         layout.Children.Add(scroll);
+        layout.Background = Base;
         Content = layout;
         AutomationProperties.SetName(filter, "Поиск по сервисам");
         filter.TextChanged += (_, _) => BuildCatalog();
@@ -333,6 +334,5 @@ internal sealed class Dashboard : Window
         catch (Exception) { polling.Children.Add(Text("Автозагрузка недоступна.", 13, Danger, top: 8)); }
         content.Children.Add(Card(polling));
         content.Children.Add(Card(Text("Ключи и настройки хранятся в профиле Windows. Приложение запрашивает данные только после добавления аккаунта. Чтобы отключить его, откройте меню ••• в обзоре.", 13, Muted)));
-        content.Children.Add(Text("Лимиты  ·  1.1.0", 12, Muted, top: 6));
     }
 }

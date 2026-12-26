@@ -84,7 +84,7 @@ jobs:
           ditto -x -k dist/AI-Limits-macOS-*.zip "$RUNNER_TEMP/demo"
           app="$RUNNER_TEMP/demo/Лимиты.app"
           codesign --verify --strict "$app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Limits"
+          for arch in arm64 x86_64; do lipo -verify_arch "$arch" "$app/Contents/MacOS/Limits"; done
           python3 - "$app" <<'PY'
           import subprocess, sys
           result = subprocess.run([sys.argv[1] + '/Contents/MacOS/Limits', '--smoke-test'],
@@ -101,9 +101,31 @@ jobs:
           compression-level: 0
           retention-days: 10
 
+  win11-x64:
+    name: Run x64 package on Windows 11 ARM
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package-win-x64
+          path: dist
+      - name: Check x64 compatibility in Windows 11
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
+          Expand-Archive -Path 'dist/*.zip' -DestinationPath extracted
+          $exe = (Resolve-Path 'extracted/AI-Limits.exe').Path
+          $app = Start-Process -FilePath $exe -ArgumentList '--smoke-test','--capture-demo' -WorkingDirectory (Get-Location).Path -PassThru
+          if (!$app.WaitForExit(150000)) { $app.Kill(); throw 'Launch timed out' }
+          if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+          if ($app.ExitCode -ne 0 -or !(Test-Path preview/result.txt)) { throw "Launch failed ($($app.ExitCode))" }
+          Get-Content preview/result.txt
+
   verify:
     name: Verify three distribution archives
-    needs: [windows, mac]
+    needs: [windows, mac, win11-x64]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
